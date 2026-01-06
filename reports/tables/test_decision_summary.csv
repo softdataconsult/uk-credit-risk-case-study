@@ -1,0 +1,2 @@
+policy_used,threshold_used,test_n,test_approved_n,test_approval_rate,test_observed_bad_rate,test_expected_profit_total_gbp,test_expected_profit_per_approved_gbp
+profit_max_with_min_approval,0.34,1517,1148,0.7567567567567568,0.1672473867595819,1889435.7406239016,1645.84994827866

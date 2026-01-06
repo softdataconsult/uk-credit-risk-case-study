@@ -1,0 +1,614 @@
+---
+title: "**Project Title: Reducing Credit Loss While Maintaining Approval Rates in a UK Digital Lending Portfolio**"
+format: html
+editor: visual
+---
+
+## 1. Business Context (the “story”)
+
+A mid-sized UK digital lender offers short- to medium-term consumer loans through online and partner channels. Over the last 18–24 months, the lender has experienced:
+
+-   Rising **loan defaults** due to economic pressure (inflation, base-rate changes)
+-   Pressure from management to **maintain approval volumes**
+-   Increased scrutiny around **responsible lending and fairness**
+-   Operational challenges due to **incomplete and noisy customer data**
+
+The lender wants to use data science to **improve credit decisions** without unfairly excluding customers or exposing the firm to excessive risk.
+
+## 2. Core Problem to Solve (very clear and interview-ready)
+
+> **How can the lender make better loan approval decisions that reduce expected credit loss while maintaining an acceptable approval rate, using imperfect and incomplete customer data?**
+
+This single sentence is powerful. It frames **risk, trade-offs, and data reality**.
+
+------------------------------------------------------------------------
+
+## 3. Analytical Objectives (what the project must achieve)
+
+### Primary Objective
+
+-   **Build a probability-of-default (PD) model** that estimates the likelihood of a customer defaulting within 12 months of loan origination.
+
+### Secondary Objectives
+
+1.  **Handle missing and noisy data realistically**
+
+    -   Diagnose missingness
+    -   Apply defensible imputation strategies
+
+2.  **Translate predictions into decisions**
+
+    -   Define approval/rejection thresholds
+    -   Quantify trade-offs (risk vs volume)
+
+3.  **Ensure model stability and interpretability**
+
+    -   Explain key drivers of risk
+    -   Check performance over time
+
+4.  **Assess fairness and governance readiness**
+
+    -   Evaluate group-level outcomes
+    -   Document limitations and controls
+
+## 4. Key Business Questions (these guide the analysis)
+
+Your candidate should be able to answer:
+
+1.  **Risk estimation**
+
+    -   Which customers are most likely to default?
+    -   What factors drive default risk?
+
+2.  **Decisioning**
+
+    -   At what risk threshold should we approve or reject loans?
+
+    -   How does changing the threshold affect:
+
+        -   Approval rate?
+        -   Expected loss?
+        -   Portfolio risk?
+
+3.  **Data quality**
+
+    -   How much information is missing?
+    -   Is missingness informative?
+    -   Does handling missingness improve model performance?
+
+4.  **Stability**
+
+    -   Does the model behave consistently across time?
+    -   Are there signs of drift or degradation?
+
+5.  **Fairness (carefully framed)**
+
+    -   Do approval rates or error rates differ meaningfully across customer groups?
+    -   What are the trade-offs between fairness and risk control?
+
+## 5. Target Variable (be explicit)
+
+**Target:** `target_default_12m = 1` if the loan defaults (90+ days past due or charge-off) within 12 months of origination; otherwise `0`.
+
+**Why this matters:**
+
+-   Aligns with real credit-risk definitions
+-   Supports decision-making at application time
+-   Avoids leakage
+
+## 6. Success Criteria (what “good” looks like)
+
+The project is successful if:
+
+-   The PD model **meaningfully discriminates** risk (not just high AUC, but stable lift)
+-   Missing data is **handled transparently and defensibly**
+-   Decision thresholds are tied to **business cost assumptions**
+-   Results are **explainable to non-technical stakeholders**
+-   Limitations and risks are **explicitly documented**
+
+------------------------------------------------------------------------
+
+## 7. What this project demonstrates to employers
+
+This problem setup signals that the candidate can:
+
+-   Work with **ambiguous, real-world problems**
+-   Balance **statistics, machine learning, and business thinking**
+-   Handle **messy data**, not just clean benchmarks
+-   Think in terms of **decisions and outcomes**, not just models
+-   Communicate like a **professional data scientist**, not a student
+
+## 8. One-paragraph “project brief” (for README or interviews)
+
+> *This project develops an end-to-end credit-risk modelling pipeline for a UK-style digital lender. Using synthetically generated but realistic customer and application data, the project estimates the probability of default within 12 months, handles structured missingness, and translates predictions into approval decisions under explicit cost and risk trade-offs. The work emphasises data quality, interpretability, model stability, and governance considerations relevant to real-world lending environments.*
+
+## 1. What decision is being made?
+
+At application time, the lender must decide:
+
+> **Approve or reject this loan application.**
+
+The model outputs a **probability of default (PD)**. The business converts PD into a decision using **expected value**.
+
+So the core decision metric is:
+
+> **Expected Profit (or Expected Loss) per application**
+
+## 2. Define outcomes and costs (the decision table)
+
+For each application, there are four possible outcomes:
+
+| Decision | True outcome | Business effect        |
+|----------|--------------|------------------------|
+| Approve  | No default   | Earn interest          |
+| Approve  | Default      | Lose principal + costs |
+| Reject   | No default   | Missed profit          |
+| Reject   | Default      | Avoided loss           |
+
+Only **approved loans** generate cashflows, so we focus on approval economics.
+
+## 3. Define the cost components (use realistic UK-style assumptions)
+
+These are **assumptions**, not “facts”. That’s fine — what matters is that they’re explicit.
+
+### 3.1 Loan-level assumptions (typical, conservative)
+
+You can document these clearly:
+
+``` text
+Average approved loan amount:      £6,000
+Average APR:                       24%
+Average loan term:                 18 months
+Operational cost per loan:         £120
+Loss Given Default (LGD):          65%
+```
+
+### 3.2 Derived quantities
+
+**Interest income (simplified):**
+
+``` text
+Expected interest ≈ loan_amount × APR × (term / 12)
+```
+
+Example:
+
+```         
+£6,000 × 0.24 × (18/12) ≈ £2,160
+```
+
+**Loss if default occurs:**
+
+``` text
+Loss = LGD × loan_amount
+     = 0.65 × £6,000
+     = £3,900
+```
+
+## 4. Expected value formulation (this is the heart of the project)
+
+Let:
+
+-   `p` = predicted probability of default (PD)
+-   `L` = loss given default (£3,900)
+-   `I` = interest income if no default (£2,160)
+-   `C` = operational cost (£120)
+
+### Expected profit **if approved**
+
+$$
+\text{Expected Profit} =
+(1 - p) \times I - p \times L - C
+$$
+
+### Plug in numbers
+
+$$
+\text{EP}(p) =
+(1 - p)\times 2160 - p\times 3900 - 120
+$$
+
+Simplify:
+
+$$
+\text{EP}(p) =
+2160 - 2160p - 3900p - 120
+= 2040 - 6060p
+$$
+
+## 5. Decision rule (very clean)
+
+> **Approve the loan if expected profit \> 0**
+
+$$
+2040 - 6060p > 0
+\Rightarrow p < 0.336
+$$
+
+### Base approval threshold
+
+``` text
+Approve if PD < 33.6%
+```
+
+That’s your **economically justified cutoff**, not an arbitrary one.
+
+## 6. Why this is powerful in interviews
+
+The candidate can say:
+
+> “I didn’t choose the cutoff arbitrarily. I derived it from expected profit using explicit assumptions about interest income, loss given default, and operational costs.”
+
+That sentence alone signals **professional maturity**.
+
+## 7. Portfolio-level decision metrics (what you will report)
+
+You should evaluate models using **business-aware metrics**, not just AUC.
+
+### Primary decision metrics
+
+1.  **Expected Profit (£)**
+2.  **Expected Loss (£)**
+3.  **Approval Rate (%)**
+
+### Supporting technical metrics
+
+-   ROC-AUC
+-   PR-AUC
+-   Calibration (Brier score, reliability curve)
+-   Stability over time
+
+## 8. How this fits into the project structure
+
+In the **model evaluation notebook**, you will:
+
+1.  Predict PD on validation data
+
+2.  Apply multiple thresholds (e.g. 10% → 50%)
+
+3.  Compute for each threshold:
+
+    -   Approval rate
+    -   Expected profit
+    -   Expected loss
+
+4.  Plot:
+
+    -   Profit vs threshold
+    -   Approval rate vs threshold
+    -   Profit vs approval rate
+
+This is exactly how **real credit strategy teams** work.
+
+## 9. What NOT to do (important)
+
+Avoid:
+
+-   Choosing cutoff by “best accuracy”
+-   Optimising only AUC
+-   Ignoring operational costs
+-   Hiding assumptions
+
+Transparency beats precision here.
+
+## 10. One-paragraph explanation for README / report
+
+> *Loan approval decisions were based on expected profit rather than purely statistical metrics. Using explicit assumptions about loan size, interest income, loss given default, and operational costs, a profit function was derived and used to identify an economically justified approval threshold. This allowed model predictions to be translated directly into business decisions and enabled transparent evaluation of trade-offs between risk and approval volume.*
+
+Great — this is the part that will make the project look like a real credit-risk deliverable.
+
+## 1) Evaluation design
+
+### A. Train/validation/test split (time-based)
+
+Because credit risk is time-evolving, do **chronological splits**:
+
+-   **Train:** 2022-01-01 → 2023-03-31
+-   **Validation:** 2023-04-01 → 2023-09-30
+-   **Test:** 2023-10-01 → 2023-12-31
+
+This avoids leakage and lets you test drift.
+
+### B. What you evaluate (two layers)
+
+**Layer 1: Model quality**
+
+-   ROC-AUC, PR-AUC (imbalance)
+-   Calibration: Brier score + reliability curve
+
+**Layer 2: Decision quality (what hiring managers love)**
+
+-   Approval rate
+-   Expected profit (£)
+-   Expected loss (£)
+-   Profit per approved loan
+-   Bad rate among approved loans (observed)
+
+------------------------------------------------------------------------
+
+## 2) Threshold analysis (business decisioning)
+
+You’ll compute outcomes for a grid of thresholds `t` (e.g., 0.01 to 0.60):
+
+**Approve if:** `PD < t`
+
+Then for each threshold:
+
+-   `approved = (pd_pred < t)`
+-   `approval_rate = mean(approved)`
+-   `expected_profit = sum(approved * ((1-p)*I - p*L - C))`
+-   `expected_loss = sum(approved * (p*L + C))` (optional)
+-   `observed_bad_rate = mean(y_true[approved])`
+
+You will then select:
+
+-   **Profit-maximising threshold**, **subject to** minimum approval rate (optional business constraint)
+-   Or threshold at a **target approval rate** (e.g., 40%) if that’s the business constraint
+
+------------------------------------------------------------------------
+
+## 3) Ready-to-run Python code (evaluation + threshold sweep)
+
+Paste this into a notebook like.
+
+``` python
+import numpy as np
+import pandas as pd
+
+from sklearn.model_selection import train_test_split
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
+from sklearn.linear_model import LogisticRegression
+
+import matplotlib.pyplot as plt
+
+
+# -----------------------------
+# 1) Load data
+# -----------------------------
+df = pd.read_csv("data/raw/applications.csv", parse_dates=["application_date"])
+
+# Basic cleanup: ensure target exists and is int
+df = df.dropna(subset=["target_default_12m"]).copy()
+df["target_default_12m"] = df["target_default_12m"].astype(int)
+
+# Optional: If decisions exist and you want to model only accepted loans, join decisions.
+# For the synthetic setup, it's fine to model all applications.
+# decisions = pd.read_csv("data/raw/decisions.csv")
+# df = df.merge(decisions[["application_id","decision"]], on="application_id", how="left")
+# df = df[df["decision"].isin(["accept","reject"])].copy()
+
+
+# -----------------------------
+# 2) Time-based splits
+# -----------------------------
+train_end = pd.Timestamp("2023-03-31")
+valid_end = pd.Timestamp("2023-09-30")
+test_end  = pd.Timestamp("2023-12-31")
+
+train_df = df[df["application_date"] <= train_end].copy()
+valid_df = df[(df["application_date"] > train_end) & (df["application_date"] <= valid_end)].copy()
+test_df  = df[(df["application_date"] > valid_end) & (df["application_date"] <= test_end)].copy()
+
+print(len(train_df), len(valid_df), len(test_df))
+
+
+# -----------------------------
+# 3) Features / target
+# -----------------------------
+target = "target_default_12m"
+
+# Drop obvious identifiers and post-decision/label leakage (keep conservative)
+drop_cols = ["application_id", "customer_id", "application_date", target]
+
+X_train = train_df.drop(columns=drop_cols, errors="ignore")
+y_train = train_df[target].values
+
+X_valid = valid_df.drop(columns=drop_cols, errors="ignore")
+y_valid = valid_df[target].values
+
+X_test = test_df.drop(columns=drop_cols, errors="ignore")
+y_test = test_df[target].values
+
+# Identify categorical vs numeric
+cat_cols = X_train.select_dtypes(include=["object"]).columns.tolist()
+num_cols = [c for c in X_train.columns if c not in cat_cols]
+
+# -----------------------------
+# 4) Preprocessing
+# - numeric: median impute + missing indicator (optional)
+# - categorical: most_frequent impute + one-hot
+# -----------------------------
+numeric_transformer = Pipeline(steps=[
+    ("imputer", SimpleImputer(strategy="median")),
+])
+
+categorical_transformer = Pipeline(steps=[
+    ("imputer", SimpleImputer(strategy="most_frequent")),
+    ("onehot", OneHotEncoder(handle_unknown="ignore")),
+])
+
+preprocess = ColumnTransformer(
+    transformers=[
+        ("num", numeric_transformer, num_cols),
+        ("cat", categorical_transformer, cat_cols),
+    ],
+    remainder="drop"
+)
+
+# -----------------------------
+# 5) Model: Logistic Regression baseline (strong for credit risk)
+# -----------------------------
+model = LogisticRegression(
+    max_iter=2000,
+    class_weight="balanced",
+    solver="lbfgs"
+)
+
+clf = Pipeline(steps=[
+    ("preprocess", preprocess),
+    ("model", model),
+])
+
+clf.fit(X_train, y_train)
+
+pd_valid = clf.predict_proba(X_valid)[:, 1]
+pd_test  = clf.predict_proba(X_test)[:, 1]
+
+# -----------------------------
+# 6) Core model metrics
+# -----------------------------
+def report_metrics(y_true, pd_pred, label):
+    roc = roc_auc_score(y_true, pd_pred)
+    pr  = average_precision_score(y_true, pd_pred)
+    bs  = brier_score_loss(y_true, pd_pred)
+    print(f"{label} | ROC-AUC={roc:.4f} | PR-AUC={pr:.4f} | Brier={bs:.4f}")
+
+report_metrics(y_valid, pd_valid, "VALID")
+report_metrics(y_test,  pd_test,  "TEST")
+
+
+# -----------------------------
+# 7) Calibration curve (reliability)
+# -----------------------------
+def calibration_curve_df(y_true, pd_pred, n_bins=10):
+    bins = pd.qcut(pd_pred, q=n_bins, duplicates="drop")
+    out = (
+        pd.DataFrame({"bin": bins, "pd": pd_pred, "y": y_true})
+        .groupby("bin", observed=True)
+        .agg(avg_pd=("pd", "mean"), default_rate=("y", "mean"), n=("y", "size"))
+        .reset_index(drop=True)
+    )
+    return out
+
+cal = calibration_curve_df(y_valid, pd_valid, n_bins=10)
+plt.figure()
+plt.plot(cal["avg_pd"], cal["default_rate"], marker="o")
+plt.plot([0, 1], [0, 1], linestyle="--")
+plt.xlabel("Predicted PD (bin average)")
+plt.ylabel("Observed default rate")
+plt.title("Calibration (Validation)")
+plt.show()
+
+
+# -----------------------------
+# 8) Decision economics + threshold sweep
+# Assumptions (document these in README/report)
+# -----------------------------
+LGD = 0.65
+APR = 0.24
+TERM_MONTHS = 18
+OP_COST = 120.0
+
+# If you have approved_amount_gbp in decisions.csv, you can use it.
+# Here we use requested_amount_gbp as a proxy.
+loan_amt_valid = valid_df["requested_amount_gbp"].values.astype(float)
+
+I = loan_amt_valid * APR * (TERM_MONTHS / 12.0)        # interest income if no default (simplified)
+L = loan_amt_valid * LGD                              # loss if default
+
+def threshold_table(y_true, pd_pred, I, L, op_cost=120.0, thresholds=None):
+    if thresholds is None:
+        thresholds = np.linspace(0.01, 0.60, 60)
+
+    rows = []
+    for t in thresholds:
+        approved = pd_pred < t
+        n = approved.sum()
+        if n == 0:
+            continue
+
+        p = pd_pred[approved]
+        # Expected profit per approved loan: (1-p)*I - p*L - C
+        exp_profit = np.sum((1 - p) * I[approved] - p * L[approved] - op_cost)
+        exp_loss   = np.sum(p * L[approved] + op_cost)  # optional
+        approval_rate = approved.mean()
+        observed_bad_rate = y_true[approved].mean() if n > 0 else np.nan
+
+        rows.append({
+            "threshold": float(t),
+            "approved_n": int(n),
+            "approval_rate": float(approval_rate),
+            "expected_profit_total_gbp": float(exp_profit),
+            "expected_profit_per_app_gbp": float(exp_profit / n),
+            "expected_loss_total_gbp": float(exp_loss),
+            "observed_bad_rate": float(observed_bad_rate),
+        })
+
+    return pd.DataFrame(rows).sort_values("threshold").reset_index(drop=True)
+
+tbl = threshold_table(y_valid, pd_valid, I, L, op_cost=OP_COST)
+tbl.head()
+
+
+# -----------------------------
+# 9) Choose thresholds (examples)
+# -----------------------------
+# A) Profit-maximising threshold
+best_profit = tbl.loc[tbl["expected_profit_total_gbp"].idxmax()]
+print("Best profit threshold:\n", best_profit)
+
+# B) Best profit subject to minimum approval rate (e.g., >= 40%)
+tbl_40 = tbl[tbl["approval_rate"] >= 0.40]
+if len(tbl_40) > 0:
+    best_profit_40 = tbl_40.loc[tbl_40["expected_profit_total_gbp"].idxmax()]
+    print("\nBest profit with approval_rate >= 40%:\n", best_profit_40)
+
+# C) Threshold that targets a specific approval rate (closest to 35%)
+target_ar = 0.35
+tbl["ar_gap"] = (tbl["approval_rate"] - target_ar).abs()
+best_ar = tbl.loc[tbl["ar_gap"].idxmin()]
+print("\nClosest to target approval rate 35%:\n", best_ar)
+
+
+# -----------------------------
+# 10) Plot trade-offs
+# -----------------------------
+plt.figure()
+plt.plot(tbl["threshold"], tbl["expected_profit_total_gbp"])
+plt.xlabel("Approval threshold (PD < t)")
+plt.ylabel("Expected profit (total, £)")
+plt.title("Expected Profit vs Threshold (Validation)")
+plt.show()
+
+plt.figure()
+plt.plot(tbl["threshold"], tbl["approval_rate"])
+plt.xlabel("Approval threshold (PD < t)")
+plt.ylabel("Approval rate")
+plt.title("Approval Rate vs Threshold (Validation)")
+plt.show()
+
+plt.figure()
+plt.plot(tbl["approval_rate"], tbl["expected_profit_total_gbp"])
+plt.xlabel("Approval rate")
+plt.ylabel("Expected profit (total, £)")
+plt.title("Profit vs Approval Rate (Validation)")
+plt.show()
+```
+
+------------------------------------------------------------------------
+
+## 4) What to write in the report (short, professional)
+
+In `reports/executive_summary.md`, you’ll state:
+
+-   Model performance (ROC-AUC/PR-AUC + calibration comment)
+-   The threshold selection approach (expected profit)
+-   The selected threshold (profit-max or constrained)
+-   Resulting approval rate and observed bad rate
+-   Risks/limitations (assumptions, synthetic data, drift)
+
+## 5) Two “credible” threshold selection options (pick one)
+
+### Option 1: Profit-maximising (strategy-led)
+
+Use the threshold that maximises **expected profit** on validation.
+
+### Option 2: Approval-rate constrained (operations-led)
+
+Use the threshold that maximises expected profit **subject to** approval rate ≥ X%.
+
+UK teams often operate with volume constraints, so Option 2 frequently sounds more realistic.

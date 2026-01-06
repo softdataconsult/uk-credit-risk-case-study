@@ -1,0 +1,302 @@
+---
+title: "**Reducing Credit Loss While Maintaining Approval Rates in a UK Digital Lending Portfolio**"
+subtitle: "**A walkthrough explanation of the project code**"
+format: html
+editor: visual
+---
+
+## 0) Outputs: why we created separate folders
+
+* We created `reports/tables/` for CSV outputs and `reports/figures/` for PNG charts.
+* This keeps results organised and reproducible, like a real analytics deliverable.
+* Every time the notebook runs, it regenerates the same outputs.
+
+---
+
+## 1) Loading the dataset
+
+* We load `data/raw/applications.csv` and parse `application_date` as a true date.
+* We drop rows with missing `target_default_12m` because we can’t train or evaluate without labels.
+* We force the target into integer 0/1 so metrics and models behave correctly.
+
+What this shows: **basic data hygiene** and awareness that real data isn’t perfect.
+
+---
+
+## 2) Time-based split (train/valid/test)
+
+We split by dates instead of random splitting:
+
+* Train: up to **2023-03-31**
+* Validation: **2023-04-01 to 2023-09-30**
+* Test: **2023-10-01 to 2023-12-31**
+
+Why:
+
+* Credit behaviour changes over time (macro, policy, consumer pressure).
+* A time split avoids leakage and simulates how models behave in production.
+
+We save a `data_split_summary.csv` showing:
+
+* number of rows in each split
+* date range
+* observed default rate
+
+What this shows: **good evaluation discipline** and awareness of drift.
+
+---
+
+## 3) Feature selection (X) and labels (y)
+
+We remove columns that shouldn’t be used as predictors:
+
+* `application_id`, `customer_id` (identifiers don’t generalise)
+* `application_date` (can create leakage or time “cheating”)
+* the target itself
+
+Then we define:
+
+* `X_train`, `y_train`
+* `X_valid`, `y_valid`
+* `X_test`, `y_test`
+
+We also automatically detect:
+
+* categorical columns (`object`)
+* numeric columns (everything else)
+
+What this shows: **feature discipline** and scalable preprocessing.
+
+---
+
+## 4) Preprocessing for messy data
+
+Real lending data has missing values and categories.
+
+We build two preprocessing pipelines:
+
+### Numeric pipeline
+
+* Median imputation for missing numeric values
+
+### Categorical pipeline
+
+* Most-frequent imputation for missing categories
+* One-hot encoding for categories
+
+These are combined with a `ColumnTransformer`, so numeric and categorical columns are treated appropriately.
+
+What this shows: **practical handling of missing values + mixed data types**.
+
+---
+
+## 5) Baseline model: Logistic Regression
+
+We use logistic regression because:
+
+* it’s standard in credit risk
+* it’s interpretable
+* it performs well as a baseline
+
+We also add:
+
+* `class_weight="balanced"` to address imbalance (defaults are usually fewer than non-defaults)
+
+Then we predict **PD (probability of default)** on validation and test sets.
+
+What this shows: **strong baseline modelling aligned with finance reality**.
+
+---
+
+## 6) Probability calibration (critical for decisioning)
+
+Raw predicted probabilities from many models are not perfectly calibrated.
+
+We wrap the pipeline using `CalibratedClassifierCV` with:
+
+* `method="isotonic"`
+* calibration fit using only training data (via CV inside train)
+
+Why calibration matters:
+
+* Threshold decisions assume probabilities are meaningful.
+* Calibration improves the relationship between predicted PD and observed default rate.
+
+We compute calibrated PDs:
+
+* `pd_valid_cal`
+* `pd_test_cal`
+
+What this shows: **production readiness** and maturity beyond just AUC.
+
+---
+
+## 7) Model evaluation metrics saved to tables
+
+We compute metrics for both:
+
+* uncalibrated PDs
+* calibrated PDs
+
+On both:
+
+* validation
+* test
+
+Metrics:
+
+* ROC-AUC (ranking ability)
+* PR-AUC (useful for imbalance)
+* Brier score (probability accuracy)
+
+Saved to:
+
+* `reports/tables/model_performance_metrics.csv`
+
+What this shows: **balanced evaluation: discrimination + calibration**.
+
+---
+
+## 8) Calibration bins and calibration curves
+
+We build calibration bins by:
+
+* splitting PDs into quantiles (10 bins)
+* comparing average predicted PD vs observed default rate per bin
+
+We save these as tables:
+
+* `calibration_bins_valid_uncalibrated.csv`
+* `calibration_bins_valid_calibrated.csv`
+
+And also save plots:
+
+* `calibration_curve_valid_uncalibrated.png`
+* `calibration_curve_valid_calibrated.png`
+
+What this shows: the ability to **explain probability quality visually**.
+
+---
+
+## 9) Decision economics (turning PD into business value)
+
+This is where the project becomes “real”.
+
+We define assumptions:
+
+* LGD (loss given default)
+* APR
+* loan term
+* operational cost per loan
+
+
+**APR (Annual Percentage Rate)** is the cost of borrowing expressed as a yearly interest rate. It includes both:
+
+1. **Interest charges**: The cost of borrowing based on the interest rate applied to the loan amount.
+2. **Fees and other costs**: Additional fees such as origination fees, closing costs, and other upfront charges that may be included in the loan agreement.
+
+APR gives borrowers a clearer picture of the **total cost** of a loan, not just the interest rate. This makes it easier to compare different loan offers.
+
+### In the context of this project:
+
+* **APR = 24%** means the loan will incur a **24% annual charge** based on the principal loan amount.
+* If someone borrows £1,000 for a year at 24% APR, they will pay **£240 in interest** over the year, plus any associated fees.
+
+APR is useful in financial modeling because it helps calculate the **interest income** generated from loans.
+
+
+Then:
+
+* Interest income if no default: `I = amount × APR × term/12`
+* Loss if default: `L = amount × LGD`
+
+These assumptions are explicit so stakeholders can challenge or adjust them.
+
+What this shows: modelling is not just prediction—**it drives decisions**.
+
+---
+
+## 10) Threshold sweep (profit-based approval rule)
+
+For a grid of thresholds (t):
+
+> Approve if PD < t
+
+For each threshold we compute:
+
+* approval count and approval rate
+* expected profit total (£)
+* expected profit per approved loan (£)
+* expected loss total (£)
+* observed bad rate among approved loans
+
+We save the full sweep:
+
+* `threshold_analysis_valid_calibrated.csv`
+
+What this shows: understanding **trade-offs** between volume and risk.
+
+---
+
+## 11) Policy selection (two realistic strategies)
+
+We select thresholds using two strategies:
+
+### Policy A: Profit-maximising
+
+* Choose the threshold with maximum expected profit.
+
+### Policy B: Profit-maximising with a minimum approval rate
+
+* Only consider thresholds where approval rate ≥ 40%
+* Then pick the best profit threshold among them
+
+We save the selected thresholds:
+
+* `selected_threshold_policies.csv`
+
+What this shows: real organisations often have **volume constraints**, not just profit optimisation.
+
+---
+
+## 12) Figures for decision trade-offs
+
+We save four key charts:
+
+1. Profit vs Threshold
+2. Approval rate vs Threshold
+3. Profit vs Approval rate
+4. Bad rate vs Threshold
+
+Saved in `reports/figures/`.
+
+What this shows: ability to communicate with stakeholders using visuals.
+
+
+## 13) Out-of-sample decision check (test set)
+
+We take the chosen threshold and apply it to **test data**.
+
+We compute:
+
+* test approval rate
+* test observed bad rate
+* test expected profit
+
+Saved as:
+
+* `test_decision_summary.csv`
+
+What this shows: the candidate understands that **policy must generalise** beyond validation.
+
+---
+
+## 14) Final printout
+
+We print the absolute paths to tables and figures folders so it’s easy to locate outputs.
+
+
+# Interview-ready 45-second summary (your mentee can memorise)
+
+> “I built a credit-risk modelling pipeline using a time-based train/validation/test split to avoid leakage. I handled missing and categorical data using an imputation + one-hot encoding pipeline, trained a logistic regression baseline, and then calibrated the predicted probabilities to make them decision-ready. I evaluated discrimination and calibration, then converted PD predictions into an approval policy using an expected profit framework with explicit assumptions for LGD, APR, term and operational cost. I ran a threshold sweep to show trade-offs between approval rate, bad rate and profitability, selected an optimal threshold with and without volume constraints, and validated the decision policy out-of-sample on the test period. All tables and figures are saved to structured folders for reporting.”
+

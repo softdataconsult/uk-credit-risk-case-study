@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.7.32">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Reducing Credit Loss While Maintaining Approval Rates in a UK Digital Lending Portfolio</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="project code explanation_files/libs/clipboard/clipboard.min.js"></script>
+<script src="project code explanation_files/libs/quarto-html/quarto.js" type="module"></script>
+<script src="project code explanation_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="project code explanation_files/libs/quarto-html/popper.min.js"></script>
+<script src="project code explanation_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="project code explanation_files/libs/quarto-html/anchor.min.js"></script>
+<link href="project code explanation_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="project code explanation_files/libs/quarto-html/quarto-syntax-highlighting-37eea08aefeeee20ff55810ff984fec1.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="project code explanation_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="project code explanation_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="project code explanation_files/libs/bootstrap/bootstrap-bb462d781dde1847d9e3ccf7736099dd.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+
+
+</head>
+
+<body class="fullcontent quarto-light">
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article">
+
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><strong>Reducing Credit Loss While Maintaining Approval Rates in a UK Digital Lending Portfolio</strong></h1>
+<p class="subtitle lead"><strong>A walkthrough explanation of the project code</strong></p>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="outputs-why-we-created-separate-folders" class="level2">
+<h2 class="anchored" data-anchor-id="outputs-why-we-created-separate-folders">0) Outputs: why we created separate folders</h2>
+<ul>
+<li>We created <code>reports/tables/</code> for CSV outputs and <code>reports/figures/</code> for PNG charts.</li>
+<li>This keeps results organised and reproducible, like a real analytics deliverable.</li>
+<li>Every time the notebook runs, it regenerates the same outputs.</li>
+</ul>
+<hr>
+</section>
+<section id="loading-the-dataset" class="level2">
+<h2 class="anchored" data-anchor-id="loading-the-dataset">1) Loading the dataset</h2>
+<ul>
+<li>We load <code>data/raw/applications.csv</code> and parse <code>application_date</code> as a true date.</li>
+<li>We drop rows with missing <code>target_default_12m</code> because we can’t train or evaluate without labels.</li>
+<li>We force the target into integer 0/1 so metrics and models behave correctly.</li>
+</ul>
+<p>What this shows: <strong>basic data hygiene</strong> and awareness that real data isn’t perfect.</p>
+<hr>
+</section>
+<section id="time-based-split-trainvalidtest" class="level2">
+<h2 class="anchored" data-anchor-id="time-based-split-trainvalidtest">2) Time-based split (train/valid/test)</h2>
+<p>We split by dates instead of random splitting:</p>
+<ul>
+<li>Train: up to <strong>2023-03-31</strong></li>
+<li>Validation: <strong>2023-04-01 to 2023-09-30</strong></li>
+<li>Test: <strong>2023-10-01 to 2023-12-31</strong></li>
+</ul>
+<p>Why:</p>
+<ul>
+<li>Credit behaviour changes over time (macro, policy, consumer pressure).</li>
+<li>A time split avoids leakage and simulates how models behave in production.</li>
+</ul>
+<p>We save a <code>data_split_summary.csv</code> showing:</p>
+<ul>
+<li>number of rows in each split</li>
+<li>date range</li>
+<li>observed default rate</li>
+</ul>
+<p>What this shows: <strong>good evaluation discipline</strong> and awareness of drift.</p>
+<hr>
+</section>
+<section id="feature-selection-x-and-labels-y" class="level2">
+<h2 class="anchored" data-anchor-id="feature-selection-x-and-labels-y">3) Feature selection (X) and labels (y)</h2>
+<p>We remove columns that shouldn’t be used as predictors:</p>
+<ul>
+<li><code>application_id</code>, <code>customer_id</code> (identifiers don’t generalise)</li>
+<li><code>application_date</code> (can create leakage or time “cheating”)</li>
+<li>the target itself</li>
+</ul>
+<p>Then we define:</p>
+<ul>
+<li><code>X_train</code>, <code>y_train</code></li>
+<li><code>X_valid</code>, <code>y_valid</code></li>
+<li><code>X_test</code>, <code>y_test</code></li>
+</ul>
+<p>We also automatically detect:</p>
+<ul>
+<li>categorical columns (<code>object</code>)</li>
+<li>numeric columns (everything else)</li>
+</ul>
+<p>What this shows: <strong>feature discipline</strong> and scalable preprocessing.</p>
+<hr>
+</section>
+<section id="preprocessing-for-messy-data" class="level2">
+<h2 class="anchored" data-anchor-id="preprocessing-for-messy-data">4) Preprocessing for messy data</h2>
+<p>Real lending data has missing values and categories.</p>
+<p>We build two preprocessing pipelines:</p>
+<section id="numeric-pipeline" class="level3">
+<h3 class="anchored" data-anchor-id="numeric-pipeline">Numeric pipeline</h3>
+<ul>
+<li>Median imputation for missing numeric values</li>
+</ul>
+</section>
+<section id="categorical-pipeline" class="level3">
+<h3 class="anchored" data-anchor-id="categorical-pipeline">Categorical pipeline</h3>
+<ul>
+<li>Most-frequent imputation for missing categories</li>
+<li>One-hot encoding for categories</li>
+</ul>
+<p>These are combined with a <code>ColumnTransformer</code>, so numeric and categorical columns are treated appropriately.</p>
+<p>What this shows: <strong>practical handling of missing values + mixed data types</strong>.</p>
+<hr>
+</section>
+</section>
+<section id="baseline-model-logistic-regression" class="level2">
+<h2 class="anchored" data-anchor-id="baseline-model-logistic-regression">5) Baseline model: Logistic Regression</h2>
+<p>We use logistic regression because:</p>
+<ul>
+<li>it’s standard in credit risk</li>
+<li>it’s interpretable</li>
+<li>it performs well as a baseline</li>
+</ul>
+<p>We also add:</p>
+<ul>
+<li><code>class_weight="balanced"</code> to address imbalance (defaults are usually fewer than non-defaults)</li>
+</ul>
+<p>Then we predict <strong>PD (probability of default)</strong> on validation and test sets.</p>
+<p>What this shows: <strong>strong baseline modelling aligned with finance reality</strong>.</p>
+<hr>
+</section>
+<section id="probability-calibration-critical-for-decisioning" class="level2">
+<h2 class="anchored" data-anchor-id="probability-calibration-critical-for-decisioning">6) Probability calibration (critical for decisioning)</h2>
+<p>Raw predicted probabilities from many models are not perfectly calibrated.</p>
+<p>We wrap the pipeline using <code>CalibratedClassifierCV</code> with:</p>
+<ul>
+<li><code>method="isotonic"</code></li>
+<li>calibration fit using only training data (via CV inside train)</li>
+</ul>
+<p>Why calibration matters:</p>
+<ul>
+<li>Threshold decisions assume probabilities are meaningful.</li>
+<li>Calibration improves the relationship between predicted PD and observed default rate.</li>
+</ul>
+<p>We compute calibrated PDs:</p>
+<ul>
+<li><code>pd_valid_cal</code></li>
+<li><code>pd_test_cal</code></li>
+</ul>
+<p>What this shows: <strong>production readiness</strong> and maturity beyond just AUC.</p>
+<hr>
+</section>
+<section id="model-evaluation-metrics-saved-to-tables" class="level2">
+<h2 class="anchored" data-anchor-id="model-evaluation-metrics-saved-to-tables">7) Model evaluation metrics saved to tables</h2>
+<p>We compute metrics for both:</p>
+<ul>
+<li>uncalibrated PDs</li>
+<li>calibrated PDs</li>
+</ul>
+<p>On both:</p>
+<ul>
+<li>validation</li>
+<li>test</li>
+</ul>
+<p>Metrics:</p>
+<ul>
+<li>ROC-AUC (ranking ability)</li>
+<li>PR-AUC (useful for imbalance)</li>
+<li>Brier score (probability accuracy)</li>
+</ul>
+<p>Saved to:</p>
+<ul>
+<li><code>reports/tables/model_performance_metrics.csv</code></li>
+</ul>
+<p>What this shows: <strong>balanced evaluation: discrimination + calibration</strong>.</p>
+<hr>
+</section>
+<section id="calibration-bins-and-calibration-curves" class="level2">
+<h2 class="anchored" data-anchor-id="calibration-bins-and-calibration-curves">8) Calibration bins and calibration curves</h2>
+<p>We build calibration bins by:</p>
+<ul>
+<li>splitting PDs into quantiles (10 bins)</li>
+<li>comparing average predicted PD vs observed default rate per bin</li>
+</ul>
+<p>We save these as tables:</p>
+<ul>
+<li><code>calibration_bins_valid_uncalibrated.csv</code></li>
+<li><code>calibration_bins_valid_calibrated.csv</code></li>
+</ul>
+<p>And also save plots:</p>
+<ul>
+<li><code>calibration_curve_valid_uncalibrated.png</code></li>
+<li><code>calibration_curve_valid_calibrated.png</code></li>
+</ul>
+<p>What this shows: the ability to <strong>explain probability quality visually</strong>.</p>
+<hr>
+</section>
+<section id="decision-economics-turning-pd-into-business-value" class="level2">
+<h2 class="anchored" data-anchor-id="decision-economics-turning-pd-into-business-value">9) Decision economics (turning PD into business value)</h2>
+<p>This is where the project becomes “real”.</p>
+<p>We define assumptions:</p>
+<ul>
+<li>LGD (loss given default)</li>
+<li>APR</li>
+<li>loan term</li>
+<li>operational cost per loan</li>
+</ul>
+<p><strong>APR (Annual Percentage Rate)</strong> is the cost of borrowing expressed as a yearly interest rate. It includes both:</p>
+<ol type="1">
+<li><strong>Interest charges</strong>: The cost of borrowing based on the interest rate applied to the loan amount.</li>
+<li><strong>Fees and other costs</strong>: Additional fees such as origination fees, closing costs, and other upfront charges that may be included in the loan agreement.</li>
+</ol>
+<p>APR gives borrowers a clearer picture of the <strong>total cost</strong> of a loan, not just the interest rate. This makes it easier to compare different loan offers.</p>
+<section id="in-the-context-of-this-project" class="level3">
+<h3 class="anchored" data-anchor-id="in-the-context-of-this-project">In the context of this project:</h3>
+<ul>
+<li><strong>APR = 24%</strong> means the loan will incur a <strong>24% annual charge</strong> based on the principal loan amount.</li>
+<li>If someone borrows £1,000 for a year at 24% APR, they will pay <strong>£240 in interest</strong> over the year, plus any associated fees.</li>
+</ul>
+<p>APR is useful in financial modeling because it helps calculate the <strong>interest income</strong> generated from loans.</p>
+<p>Then:</p>
+<ul>
+<li>Interest income if no default: <code>I = amount × APR × term/12</code></li>
+<li>Loss if default: <code>L = amount × LGD</code></li>
+</ul>
+<p>These assumptions are explicit so stakeholders can challenge or adjust them.</p>
+<p>What this shows: modelling is not just prediction—<strong>it drives decisions</strong>.</p>
+<hr>
+</section>
+</section>
+<section id="threshold-sweep-profit-based-approval-rule" class="level2">
+<h2 class="anchored" data-anchor-id="threshold-sweep-profit-based-approval-rule">10) Threshold sweep (profit-based approval rule)</h2>
+<p>For a grid of thresholds (t):</p>
+<blockquote class="blockquote">
+<p>Approve if PD &lt; t</p>
+</blockquote>
+<p>For each threshold we compute:</p>
+<ul>
+<li>approval count and approval rate</li>
+<li>expected profit total (£)</li>
+<li>expected profit per approved loan (£)</li>
+<li>expected loss total (£)</li>
+<li>observed bad rate among approved loans</li>
+</ul>
+<p>We save the full sweep:</p>
+<ul>
+<li><code>threshold_analysis_valid_calibrated.csv</code></li>
+</ul>
+<p>What this shows: understanding <strong>trade-offs</strong> between volume and risk.</p>
+<hr>
+</section>
+<section id="policy-selection-two-realistic-strategies" class="level2">
+<h2 class="anchored" data-anchor-id="policy-selection-two-realistic-strategies">11) Policy selection (two realistic strategies)</h2>
+<p>We select thresholds using two strategies:</p>
+<section id="policy-a-profit-maximising" class="level3">
+<h3 class="anchored" data-anchor-id="policy-a-profit-maximising">Policy A: Profit-maximising</h3>
+<ul>
+<li>Choose the threshold with maximum expected profit.</li>
+</ul>
+</section>
+<section id="policy-b-profit-maximising-with-a-minimum-approval-rate" class="level3">
+<h3 class="anchored" data-anchor-id="policy-b-profit-maximising-with-a-minimum-approval-rate">Policy B: Profit-maximising with a minimum approval rate</h3>
+<ul>
+<li>Only consider thresholds where approval rate ≥ 40%</li>
+<li>Then pick the best profit threshold among them</li>
+</ul>
+<p>We save the selected thresholds:</p>
+<ul>
+<li><code>selected_threshold_policies.csv</code></li>
+</ul>
+<p>What this shows: real organisations often have <strong>volume constraints</strong>, not just profit optimisation.</p>
+<hr>
+</section>
+</section>
+<section id="figures-for-decision-trade-offs" class="level2">
+<h2 class="anchored" data-anchor-id="figures-for-decision-trade-offs">12) Figures for decision trade-offs</h2>
+<p>We save four key charts:</p>
+<ol type="1">
+<li>Profit vs Threshold</li>
+<li>Approval rate vs Threshold</li>
+<li>Profit vs Approval rate</li>
+<li>Bad rate vs Threshold</li>
+</ol>
+<p>Saved in <code>reports/figures/</code>.</p>
+<p>What this shows: ability to communicate with stakeholders using visuals.</p>
+</section>
+<section id="out-of-sample-decision-check-test-set" class="level2">
+<h2 class="anchored" data-anchor-id="out-of-sample-decision-check-test-set">13) Out-of-sample decision check (test set)</h2>
+<p>We take the chosen threshold and apply it to <strong>test data</strong>.</p>
+<p>We compute:</p>
+<ul>
+<li>test approval rate</li>
+<li>test observed bad rate</li>
+<li>test expected profit</li>
+</ul>
+<p>Saved as:</p>
+<ul>
+<li><code>test_decision_summary.csv</code></li>
+</ul>
+<p>What this shows: the candidate understands that <strong>policy must generalise</strong> beyond validation.</p>
+<hr>
+</section>
+<section id="final-printout" class="level2">
+<h2 class="anchored" data-anchor-id="final-printout">14) Final printout</h2>
+<p>We print the absolute paths to tables and figures folders so it’s easy to locate outputs.</p>
+</section>
+<section id="interview-ready-45-second-summary-your-mentee-can-memorise" class="level1">
+<h1>Interview-ready 45-second summary (your mentee can memorise)</h1>
+<blockquote class="blockquote">
+<p>“I built a credit-risk modelling pipeline using a time-based train/validation/test split to avoid leakage. I handled missing and categorical data using an imputation + one-hot encoding pipeline, trained a logistic regression baseline, and then calibrated the predicted probabilities to make them decision-ready. I evaluated discrimination and calibration, then converted PD predictions into an approval policy using an expected profit framework with explicit assumptions for LGD, APR, term and operational cost. I ran a threshold sweep to show trade-offs between approval rate, bad rate and profitability, selected an optimal threshold with and without volume constraints, and validated the decision policy out-of-sample on the test period. All tables and figures are saved to structured folders for reporting.”</p>
+</blockquote>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+        const codeEl = trigger.previousElementSibling.cloneNode(true);
+        for (const childEl of codeEl.children) {
+          if (isCodeAnnotation(childEl)) {
+            childEl.remove();
+          }
+        }
+        return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

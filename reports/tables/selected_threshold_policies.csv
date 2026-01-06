@@ -1,0 +1,3 @@
+policy,min_approval_rate,threshold,approved_n,approval_rate,expected_profit_total_gbp,expected_profit_per_approved_gbp,expected_loss_total_gbp,observed_bad_rate
+profit_max,,0.34,2243.0,0.7392880685563612,3596557.8019742398,1603.4586723023806,2290455.33997927,0.1587160053499777
+profit_max_with_min_approval,0.4,0.34,2243.0,0.7392880685563612,3596557.8019742398,1603.4586723023806,2290455.33997927,0.1587160053499777
